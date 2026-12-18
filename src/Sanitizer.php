@@ -15,9 +15,7 @@ use WonderWp\Component\DependencyInjection\SingletonTrait;
  */
 class Sanitizer implements SingletonInterface
 {
-    use SingletonTrait {
-        SingletonTrait::buildInstance as createInstance;
-    }
+    use SingletonTrait;
 
     public static function sanitizeText($data): string
     {
@@ -72,12 +70,12 @@ class Sanitizer implements SingletonInterface
             foreach ($data as $key => $value) {
                 if (is_string($key)) {
                     // Array keys are visitor input too (field[<anything>]=...): SAN-001.
-                    $key = self::sanitizeText($key);
+                    $key = static::sanitizeText($key);
                     if ($key === '') {
                         continue;
                     }
                 }
-                $clean[$key] = self::sanitizeData($value);
+                $clean[$key] = static::sanitizeData($value);
             }
             return $clean;
         } elseif ($data === null || is_bool($data) || is_object($data)) {
@@ -93,16 +91,16 @@ class Sanitizer implements SingletonInterface
             // and don't silently drop data that doesn't round-trip (SAN-003). Out of int range:
             // leave it as text rather than silently clamping it.
             $int = filter_var($data, FILTER_VALIDATE_INT);
-            return $int === false ? self::sanitizeText($data) : $int;
+            return $int === false ? static::sanitizeText($data) : $int;
         } elseif (is_string($data) && preg_match('/^-?(?:0|[1-9]\d*)\.\d+$/', $data) === 1) {
             // Canonical decimal string only: same rule as above, applied to the decimal point.
             return (float) $data;
         } elseif (is_string($data) && is_email($data)) {
-            return self::sanitizeEmail($data);
-        } elseif (is_string($data) && self::isUrl($data)) {
-            return self::sanitizeUrl($data);
+            return static::sanitizeEmail($data);
+        } elseif (is_string($data) && static::isUrl($data)) {
+            return static::sanitizeUrl($data);
         } elseif (is_string($data)) {
-            return self::sanitizeText($data);
+            return static::sanitizeText($data);
         } else {
             // We couldn't find a proposer sanitization method, so we leave the data as is
             return $data;
@@ -111,7 +109,7 @@ class Sanitizer implements SingletonInterface
 
     public function sanitize(mixed $data): mixed
     {
-        return self::sanitizeData($data);
+        return static::sanitizeData($data);
     }
 
     protected static function isUrl($url): bool

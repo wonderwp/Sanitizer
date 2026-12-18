@@ -6,6 +6,14 @@ use WonderWp\Component\Sanitizer\Sanitizer;
 
 use PHPUnit\Framework\TestCase;
 
+class SanitizerLateBindingFixture extends Sanitizer
+{
+    public static function sanitizeText($data): string
+    {
+        return 'OVERRIDDEN';
+    }
+}
+
 class SanitizerTest extends TestCase
 {
 
@@ -263,6 +271,22 @@ class SanitizerTest extends TestCase
         // that would erase backslashes the visitor actually typed, instead of the magic-quotes
         // ones WordPress adds. The contract belongs to wonderwp/http-foundation's Request.
         $this->assertSame('C:\\temp', Sanitizer::sanitizeText('C:\\temp'));
+    }
+
+    public function testSanitizeDataUsesLateStaticBindingForOverrides(): void
+    {
+        // D6: sanitizeData()/sanitize() called sanitizeText()/isUrl() via self::, so a subclass
+        // overriding either had no effect. Should use static:: instead.
+        $out = SanitizerLateBindingFixture::sanitizeData('hello');
+        $this->assertSame('OVERRIDDEN', $out);
+    }
+
+    public function testCreateInstanceAliasIsNoLongerPublic(): void
+    {
+        // D6: `createInstance` was an alias for SingletonTrait::buildInstance() that nothing
+        // in the framework or in the Wonderful sites calls; a public alias nobody uses is dead
+        // API surface.
+        $this->assertFalse(method_exists(Sanitizer::class, 'createInstance'));
     }
 
     public function testInitPhpExitsImmediatelyWithoutAbspath(): void

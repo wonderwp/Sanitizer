@@ -15,3 +15,9 @@ Sanitization capabilities.
 composer install
 composer test
 ```
+
+### Integration
+
+```bash
+wp eval-file vendor/wonderwp/sanitizer/tests/Integration/smoke-sanitizer.php
+```
