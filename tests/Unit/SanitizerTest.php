@@ -76,10 +76,10 @@ class SanitizerTest extends TestCase
 
         $this->assertEquals('New York', $sanitizedData['address']['city']);
         $this->assertEquals('NY', $sanitizedData['address']['state']);
-        $this->assertEquals('10001', $sanitizedData['address']['zip']);
+        $this->assertSame(10001, $sanitizedData['address']['zip']);
 
-        $this->assertEquals(48.8566, $sanitizedData['lat']);
-        $this->assertEquals(2.3522, $sanitizedData['lng']);
+        $this->assertSame(48.8566, $sanitizedData['lat']);
+        $this->assertSame(2.3522, $sanitizedData['lng']);
 
         // XSS: tags stripped; remaining text is entity-encoded by sanitizeText.
         $this->assertStringNotContainsString('<script>', $sanitizedData['name']);
@@ -204,5 +204,32 @@ class SanitizerTest extends TestCase
     {
         $method = new \ReflectionMethod(Sanitizer::class, 'isUrl');
         $this->assertFalse($method->invoke(null, 'javascript:alert(1)'));
+    }
+
+    public function testSanitizeDataKeepsSignAndLeadingZeros(): void
+    {
+        $this->assertSame(-5, Sanitizer::sanitizeData('-5'));
+        $this->assertSame('0612345678', Sanitizer::sanitizeData('0612345678'));
+        $this->assertSame('01000', Sanitizer::sanitizeData('01000'));
+        $this->assertSame(1.5, Sanitizer::sanitizeData('1.5'));
+        $this->assertSame(2, Sanitizer::sanitizeData('2'));
+    }
+
+    public function testSanitizeDataLeavesNonCanonicalNumericStringsAsText(): void
+    {
+        $this->assertSame('+1.5', Sanitizer::sanitizeData('+1.5'));
+        $this->assertSame('1e5', Sanitizer::sanitizeData('1e5'));
+        $this->assertSame('007', Sanitizer::sanitizeData('007'));
+    }
+
+    public function testSanitizeDataKeepsNativeIntAndFloatAsIs(): void
+    {
+        $this->assertSame(-5, Sanitizer::sanitizeData(-5));
+        $this->assertSame(-3.5, Sanitizer::sanitizeData(-3.5));
+    }
+
+    public function testSanitizeIntegerDoesNotThrowOnIntMin(): void
+    {
+        $this->assertSame(PHP_INT_MAX, Sanitizer::sanitizeInteger('-9223372036854775808'));
     }
 }

@@ -38,7 +38,10 @@ class Sanitizer implements SingletonInterface
 
     public static function sanitizeInteger($data): int
     {
-        return absint($data);
+        // absint() (abs((int) $data)) returns a float for PHP_INT_MIN, since abs() of the
+        // minimum int overflows int range -- that breaks this method's int return type (SAN-003).
+        $int = (int) $data;
+        return $int === PHP_INT_MIN ? PHP_INT_MAX : abs($int);
     }
 
     public static function sanitizeFloat($data): float
@@ -65,13 +68,19 @@ class Sanitizer implements SingletonInterface
             // D5: is_email()/isUrl() below expect a string. null/bool/objects never come from
             // $_GET/$_POST; return them as-is instead of a Deprecated warning or a TypeError.
             return $data;
-        } elseif (is_numeric($data)) {
-            // Fix: Check if numeric string contains decimal point to detect floats
-            // is_float() only returns true for PHP float types, not numeric strings
-            // Use regex to ensure we only match numeric strings with decimal points (not any string with a period)
-            // Pattern matches: "123.45", "-123.45", ".5", "5.", "123.45e10" etc.
-            $shouldTreatAsFloat = is_float($data) || (is_string($data) && preg_match('/^-?(\d+\.\d*|\.\d+)/', $data));
-            return $shouldTreatAsFloat ? self::sanitizeFloat($data) : self::sanitizeInteger($data);
+        } elseif (is_int($data) || is_float($data)) {
+            // Native PHP types never come from $_GET/$_POST (always strings): keep them exactly,
+            // instead of e.g. running a negative int through absint() and losing its sign.
+            return $data;
+        } elseif (is_string($data) && preg_match('/^-?(?:0|[1-9]\d*)$/', $data) === 1) {
+            // Canonical integer string only (no leading zero, no "+", no exponent): keep the sign
+            // and don't silently drop data that doesn't round-trip (SAN-003). Out of int range:
+            // leave it as text rather than silently clamping it.
+            $int = filter_var($data, FILTER_VALIDATE_INT);
+            return $int === false ? self::sanitizeText($data) : $int;
+        } elseif (is_string($data) && preg_match('/^-?(?:0|[1-9]\d*)\.\d+$/', $data) === 1) {
+            // Canonical decimal string only: same rule as above, applied to the decimal point.
+            return (float) $data;
         } elseif (is_string($data) && is_email($data)) {
             return self::sanitizeEmail($data);
         } elseif (is_string($data) && self::isUrl($data)) {
