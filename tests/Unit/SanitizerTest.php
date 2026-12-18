@@ -6,6 +6,14 @@ use WonderWp\Component\Sanitizer\Sanitizer;
 
 use PHPUnit\Framework\TestCase;
 
+class SanitizerLateBindingFixture extends Sanitizer
+{
+    public static function sanitizeText($data): string
+    {
+        return 'OVERRIDDEN';
+    }
+}
+
 class SanitizerTest extends TestCase
 {
 
@@ -76,15 +84,16 @@ class SanitizerTest extends TestCase
 
         $this->assertEquals('New York', $sanitizedData['address']['city']);
         $this->assertEquals('NY', $sanitizedData['address']['state']);
-        $this->assertEquals('10001', $sanitizedData['address']['zip']);
+        $this->assertSame(10001, $sanitizedData['address']['zip']);
 
-        $this->assertEquals(48.8566, $sanitizedData['lat']);
-        $this->assertEquals(2.3522, $sanitizedData['lng']);
+        $this->assertSame(48.8566, $sanitizedData['lat']);
+        $this->assertSame(2.3522, $sanitizedData['lng']);
 
-        // XSS: tags stripped; remaining text is entity-encoded by sanitizeText.
+        // XSS: tags are stripped by sanitizeText(); it no longer HTML-encodes the rest (SAN-004):
+        // escaping is the renderer's job now (esc_html()/esc_attr()).
         $this->assertStringNotContainsString('<script>', $sanitizedData['name']);
         $this->assertStringNotContainsString('<script>', $sanitizedData['address']['street']);
-        $this->assertStringContainsString('&quot;', $sanitizedData['malicious1']);
+        $this->assertStringContainsString('"', $sanitizedData['malicious1']);
         $this->assertStringNotContainsString('<', $sanitizedData['malicious2']);
     }
 
@@ -143,5 +152,151 @@ class SanitizerTest extends TestCase
     {
         $sanitizer = Sanitizer::getInstance();
         $this->assertSame(42, $sanitizer->sanitize('42'));
+    }
+
+    public function testSanitizeDataSanitizesArrayKeys(): void
+    {
+        $out = Sanitizer::sanitizeData([
+            '"><img src=x onerror=alert(1)>' => 'v',
+            'en_IE' => 'w',
+            0 => ['<b>k</b>' => 1],
+        ]);
+
+        // sanitizeText() strips tags (no "<" survives, so no new tag can open from a key); since
+        // SAN-004/D2 it no longer HTML-encodes the rest, same "escape at render" contract as any
+        // other value -- a lone "\"" or ">" is inert without a tag and is left to the renderer.
+        foreach (array_keys($out) as $key) {
+            $this->assertStringNotContainsString('<', (string) $key);
+        }
+        $this->assertArrayHasKey('en_IE', $out);
+        $this->assertArrayHasKey(0, $out);
+        foreach (array_keys($out[0]) as $nestedKey) {
+            $this->assertStringNotContainsString('<', (string) $nestedKey);
+        }
+    }
+
+    public function testSanitizeDataDoesNotThrowOnObjects(): void
+    {
+        $object = new \DateTimeImmutable();
+        $this->assertSame($object, Sanitizer::sanitizeData($object));
+    }
+
+    public function testSanitizeDataReturnsNullAndBooleansUnchanged(): void
+    {
+        $this->assertNull(Sanitizer::sanitizeData(null));
+        $this->assertTrue(Sanitizer::sanitizeData(true));
+        $this->assertFalse(Sanitizer::sanitizeData(false));
+    }
+
+    public function testUrlDetectionDoesNotBacktrack(): void
+    {
+        $value = 'a.bc/' . str_repeat('a', 20) . '!';
+        $method = new \ReflectionMethod(Sanitizer::class, 'isUrl');
+        preg_match('//', ''); // reset preg_last_error()
+        $method->invoke(null, $value);
+        $this->assertSame(PREG_NO_ERROR, preg_last_error());
+    }
+
+    public function testPlainWordWithADotStaysText(): void
+    {
+        $this->assertSame('readme.txt', Sanitizer::sanitizeData('readme.txt'));
+        $this->assertSame('example.com', Sanitizer::sanitizeData('example.com'));
+    }
+
+    public function testAbsoluteHttpUrlIsRecognizedEvenWithQueryParameters(): void
+    {
+        $method = new \ReflectionMethod(Sanitizer::class, 'isUrl');
+        $this->assertTrue($method->invoke(null, 'https://Example.com/?a=1&b=2'));
+    }
+
+    public function testJavascriptLinkIsNeverTreatedAsUrl(): void
+    {
+        $method = new \ReflectionMethod(Sanitizer::class, 'isUrl');
+        $this->assertFalse($method->invoke(null, 'javascript:alert(1)'));
+    }
+
+    public function testSanitizeDataKeepsSignAndLeadingZeros(): void
+    {
+        $this->assertSame(-5, Sanitizer::sanitizeData('-5'));
+        $this->assertSame('0612345678', Sanitizer::sanitizeData('0612345678'));
+        $this->assertSame('01000', Sanitizer::sanitizeData('01000'));
+        $this->assertSame(1.5, Sanitizer::sanitizeData('1.5'));
+        $this->assertSame(2, Sanitizer::sanitizeData('2'));
+    }
+
+    public function testSanitizeDataLeavesNonCanonicalNumericStringsAsText(): void
+    {
+        $this->assertSame('+1.5', Sanitizer::sanitizeData('+1.5'));
+        $this->assertSame('1e5', Sanitizer::sanitizeData('1e5'));
+        $this->assertSame('007', Sanitizer::sanitizeData('007'));
+    }
+
+    public function testSanitizeDataKeepsNativeIntAndFloatAsIs(): void
+    {
+        $this->assertSame(-5, Sanitizer::sanitizeData(-5));
+        $this->assertSame(-3.5, Sanitizer::sanitizeData(-3.5));
+    }
+
+    public function testSanitizeIntegerDoesNotThrowOnIntMin(): void
+    {
+        $this->assertSame(PHP_INT_MAX, Sanitizer::sanitizeInteger('-9223372036854775808'));
+    }
+
+    public function testSanitizeTextNoLongerEncodesForHtml(): void
+    {
+        $this->assertSame('Tom & Jerry', Sanitizer::sanitizeText('Tom & Jerry'));
+        $this->assertSame("O'Brien", Sanitizer::sanitizeText("O'Brien"));
+        $this->assertSame('Say "hi"', Sanitizer::sanitizeText('Say "hi"'));
+    }
+
+    public function testSanitizeUrlUsesStorageFunctionNotDisplayEscaping(): void
+    {
+        $this->assertSame(
+            'https://example.com/?a=1&b=2',
+            Sanitizer::sanitizeUrl('https://example.com/?a=1&b=2')
+        );
+    }
+
+    public function testSanitizeTextarea(): void
+    {
+        $this->assertSame(
+            "line 1\nline 2",
+            Sanitizer::sanitizeTextarea("line 1\nline 2")
+        );
+    }
+
+    public function testSanitizeTextKeepsBackslashes(): void
+    {
+        // Guard (SAN-005): this package must never call wp_unslash()/stripslashes() itself --
+        // that would erase backslashes the visitor actually typed, instead of the magic-quotes
+        // ones WordPress adds. The contract belongs to wonderwp/http-foundation's Request.
+        $this->assertSame('C:\\temp', Sanitizer::sanitizeText('C:\\temp'));
+    }
+
+    public function testSanitizeDataUsesLateStaticBindingForOverrides(): void
+    {
+        // D6: sanitizeData()/sanitize() called sanitizeText()/isUrl() via self::, so a subclass
+        // overriding either had no effect. Should use static:: instead.
+        $out = SanitizerLateBindingFixture::sanitizeData('hello');
+        $this->assertSame('OVERRIDDEN', $out);
+    }
+
+    public function testCreateInstanceAliasIsNoLongerPublic(): void
+    {
+        // D6: `createInstance` was an alias for SingletonTrait::buildInstance() that nothing
+        // in the framework or in the Wonderful sites calls; a public alias nobody uses is dead
+        // API surface.
+        $this->assertFalse(method_exists(Sanitizer::class, 'createInstance'));
+    }
+
+    public function testInitPhpExitsImmediatelyWithoutAbspath(): void
+    {
+        // SAN-006: when vendor/ is served by the web server, init.php must not reach
+        // add_action() (undefined outside WordPress) and leak the server path in a fatal error.
+        $initFile = dirname(__DIR__, 2) . '/init.php';
+        $output = shell_exec(
+            escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('require ' . var_export($initFile, true) . ';') . ' 2>&1'
+        );
+        $this->assertSame('', trim((string) $output));
     }
 }

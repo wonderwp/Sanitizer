@@ -36,5 +36,6 @@
   "scripts": {
     "test": "phpunit --configuration phpunit.xml.dist"
   },
-  "minimum-stability": "dev"
+  "minimum-stability": "dev",
+  "prefer-stable": true
 }
