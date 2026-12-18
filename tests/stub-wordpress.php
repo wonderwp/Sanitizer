@@ -3,6 +3,10 @@
 declare(strict_types=1);
 
 namespace {
+    if (PHP_SAPI !== 'cli') {
+        exit;
+    }
+
     if (!function_exists('sanitize_text_field')) {
         function sanitize_text_field($str)
         {

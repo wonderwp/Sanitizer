@@ -264,4 +264,15 @@ class SanitizerTest extends TestCase
         // ones WordPress adds. The contract belongs to wonderwp/http-foundation's Request.
         $this->assertSame('C:\\temp', Sanitizer::sanitizeText('C:\\temp'));
     }
+
+    public function testInitPhpExitsImmediatelyWithoutAbspath(): void
+    {
+        // SAN-006: when vendor/ is served by the web server, init.php must not reach
+        // add_action() (undefined outside WordPress) and leak the server path in a fatal error.
+        $initFile = dirname(__DIR__, 2) . '/init.php';
+        $output = shell_exec(
+            escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('require ' . var_export($initFile, true) . ';') . ' 2>&1'
+        );
+        $this->assertSame('', trim((string) $output));
+    }
 }
