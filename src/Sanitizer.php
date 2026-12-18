@@ -5,6 +5,14 @@ namespace WonderWp\Component\Sanitizer;
 use WonderWp\Component\DependencyInjection\SingletonInterface;
 use WonderWp\Component\DependencyInjection\SingletonTrait;
 
+/**
+ * Expects unslashed values: those of the shared Request, or wp_unslash($_POST). Never pass
+ * $_GET/$_POST directly -- WordPress adds backslashes to them (wp_magic_quotes()). Before a
+ * WordPress function that expects slashed data (wp_insert_post(), add_post_meta()...), wrap the
+ * result in wp_slash(). (SAN-005: the backslash contract itself is decided in
+ * wonderwp/http-foundation; this package must not call wp_unslash() or stripslashes() itself, or
+ * it would erase backslashes the visitor actually typed.)
+ */
 class Sanitizer implements SingletonInterface
 {
     use SingletonTrait {

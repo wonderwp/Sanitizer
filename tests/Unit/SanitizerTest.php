@@ -256,4 +256,12 @@ class SanitizerTest extends TestCase
             Sanitizer::sanitizeTextarea("line 1\nline 2")
         );
     }
+
+    public function testSanitizeTextKeepsBackslashes(): void
+    {
+        // Guard (SAN-005): this package must never call wp_unslash()/stripslashes() itself --
+        // that would erase backslashes the visitor actually typed, instead of the magic-quotes
+        // ones WordPress adds. The contract belongs to wonderwp/http-foundation's Request.
+        $this->assertSame('C:\\temp', Sanitizer::sanitizeText('C:\\temp'));
+    }
 }
