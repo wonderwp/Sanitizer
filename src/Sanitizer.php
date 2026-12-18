@@ -89,9 +89,14 @@ class Sanitizer implements SingletonInterface
         return self::sanitizeData($data);
     }
 
-    protected static function isUrl($url): bool|int
+    protected static function isUrl($url): bool
     {
-        return preg_match('/^(https?:\/\/)?([\da-z\.-]+)\.([a-z\.]{2,6})([\/\w \.-]*)*\/?$/', $url);
+        // Linear: only absolute http(s) URLs are treated as URLs. The former expression had a
+        // nested quantifier ("([\/\w \.-]*)*") that backtracks catastrophically on plain text
+        // that merely contains a dot (SAN-002), and took "readme.txt" for a domain name.
+        return is_string($url)
+            && preg_match('#^https?://#i', $url) === 1
+            && filter_var($url, FILTER_VALIDATE_URL) !== false;
     }
 
 }

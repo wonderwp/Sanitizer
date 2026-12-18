@@ -178,4 +178,31 @@ class SanitizerTest extends TestCase
         $this->assertTrue(Sanitizer::sanitizeData(true));
         $this->assertFalse(Sanitizer::sanitizeData(false));
     }
+
+    public function testUrlDetectionDoesNotBacktrack(): void
+    {
+        $value = 'a.bc/' . str_repeat('a', 20) . '!';
+        $method = new \ReflectionMethod(Sanitizer::class, 'isUrl');
+        preg_match('//', ''); // reset preg_last_error()
+        $method->invoke(null, $value);
+        $this->assertSame(PREG_NO_ERROR, preg_last_error());
+    }
+
+    public function testPlainWordWithADotStaysText(): void
+    {
+        $this->assertSame('readme.txt', Sanitizer::sanitizeData('readme.txt'));
+        $this->assertSame('example.com', Sanitizer::sanitizeData('example.com'));
+    }
+
+    public function testAbsoluteHttpUrlIsRecognizedEvenWithQueryParameters(): void
+    {
+        $method = new \ReflectionMethod(Sanitizer::class, 'isUrl');
+        $this->assertTrue($method->invoke(null, 'https://Example.com/?a=1&b=2'));
+    }
+
+    public function testJavascriptLinkIsNeverTreatedAsUrl(): void
+    {
+        $method = new \ReflectionMethod(Sanitizer::class, 'isUrl');
+        $this->assertFalse($method->invoke(null, 'javascript:alert(1)'));
+    }
 }
