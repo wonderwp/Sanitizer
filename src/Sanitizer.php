@@ -13,12 +13,16 @@ class Sanitizer implements SingletonInterface
 
     public static function sanitizeText($data): string
     {
-        // The default WordPress sanitization function
-        $data = sanitize_text_field($data);
-        // We also need to convert special characters to HTML entities
-        // because the sanitize_text_field function does not do it and it can be subject to XSS attacks
-        $data = htmlspecialchars($data, ENT_QUOTES, get_option('blog_charset'));
-        return $data;
+        // Sanitize on input, escape on output (SAN-004/D2): HTML-encoding here duplicated
+        // WordPress's own escaping, sometimes twice ("a < b" -> "a &amp;lt; b"), and stored
+        // values encoded (unusable in a mail, a CSV export, a JSON response). Callers must
+        // escape at render time (esc_html()/esc_attr()), same contract as WordPress core.
+        return sanitize_text_field($data);
+    }
+
+    public static function sanitizeTextarea($data): string
+    {
+        return sanitize_textarea_field($data);
     }
 
     public static function sanitizeHtml($data): string
@@ -33,7 +37,11 @@ class Sanitizer implements SingletonInterface
 
     public static function sanitizeUrl($data): string
     {
-        return esc_url($data);
+        // sanitize_url() instead of esc_url() (SAN-004/D2): esc_url() is a *display*-context
+        // function that HTML-encodes "&" and "'" for direct embedding in markup, which breaks
+        // the URL for anything else (redirect, outgoing request, mail, JSON). Escape at render
+        // time instead, same as sanitizeText().
+        return sanitize_url($data);
     }
 
     public static function sanitizeInteger($data): int

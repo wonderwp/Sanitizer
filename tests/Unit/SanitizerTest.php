@@ -81,10 +81,11 @@ class SanitizerTest extends TestCase
         $this->assertSame(48.8566, $sanitizedData['lat']);
         $this->assertSame(2.3522, $sanitizedData['lng']);
 
-        // XSS: tags stripped; remaining text is entity-encoded by sanitizeText.
+        // XSS: tags are stripped by sanitizeText(); it no longer HTML-encodes the rest (SAN-004):
+        // escaping is the renderer's job now (esc_html()/esc_attr()).
         $this->assertStringNotContainsString('<script>', $sanitizedData['name']);
         $this->assertStringNotContainsString('<script>', $sanitizedData['address']['street']);
-        $this->assertStringContainsString('&quot;', $sanitizedData['malicious1']);
+        $this->assertStringContainsString('"', $sanitizedData['malicious1']);
         $this->assertStringNotContainsString('<', $sanitizedData['malicious2']);
     }
 
@@ -153,11 +154,11 @@ class SanitizerTest extends TestCase
             0 => ['<b>k</b>' => 1],
         ]);
 
+        // sanitizeText() strips tags (no "<" survives, so no new tag can open from a key); since
+        // SAN-004/D2 it no longer HTML-encodes the rest, same "escape at render" contract as any
+        // other value -- a lone "\"" or ">" is inert without a tag and is left to the renderer.
         foreach (array_keys($out) as $key) {
-            $this->assertIsString($key === 0 ? '0' : (string) $key);
             $this->assertStringNotContainsString('<', (string) $key);
-            $this->assertStringNotContainsString('>', (string) $key);
-            $this->assertStringNotContainsString('"', (string) $key);
         }
         $this->assertArrayHasKey('en_IE', $out);
         $this->assertArrayHasKey(0, $out);
@@ -231,5 +232,28 @@ class SanitizerTest extends TestCase
     public function testSanitizeIntegerDoesNotThrowOnIntMin(): void
     {
         $this->assertSame(PHP_INT_MAX, Sanitizer::sanitizeInteger('-9223372036854775808'));
+    }
+
+    public function testSanitizeTextNoLongerEncodesForHtml(): void
+    {
+        $this->assertSame('Tom & Jerry', Sanitizer::sanitizeText('Tom & Jerry'));
+        $this->assertSame("O'Brien", Sanitizer::sanitizeText("O'Brien"));
+        $this->assertSame('Say "hi"', Sanitizer::sanitizeText('Say "hi"'));
+    }
+
+    public function testSanitizeUrlUsesStorageFunctionNotDisplayEscaping(): void
+    {
+        $this->assertSame(
+            'https://example.com/?a=1&b=2',
+            Sanitizer::sanitizeUrl('https://example.com/?a=1&b=2')
+        );
+    }
+
+    public function testSanitizeTextarea(): void
+    {
+        $this->assertSame(
+            "line 1\nline 2",
+            Sanitizer::sanitizeTextarea("line 1\nline 2")
+        );
     }
 }

@@ -6,7 +6,22 @@ namespace {
     if (!function_exists('sanitize_text_field')) {
         function sanitize_text_field($str)
         {
-            return strip_tags((string) $str);
+            $str = (string) $str;
+            // Mirrors enough of WordPress's own sanitize_text_field()/_sanitize_text_fields() for
+            // tests to mean something: a lone "<" that doesn't open a real tag becomes "&lt;"
+            // (wp_pre_kses_less_than()) before tags are stripped, and whitespace collapses.
+            $str = preg_replace('/<(?![a-zA-Z\/!])/', '&lt;', $str);
+            $str = strip_tags($str);
+            $str = trim(preg_replace('/[\r\n\t ]+/', ' ', $str));
+            return $str;
+        }
+    }
+
+    if (!function_exists('sanitize_textarea_field')) {
+        function sanitize_textarea_field($str)
+        {
+            // Like sanitize_text_field(), but keeps line breaks.
+            return trim((string) $str);
         }
     }
 
@@ -27,6 +42,16 @@ namespace {
     if (!function_exists('esc_url')) {
         function esc_url($url)
         {
+            // Minimal stand-in for WordPress's *display*-context escaping, so a test can tell
+            // sanitizeUrl()'s switch to sanitize_url() (storage context, SAN-004) apart from it.
+            return str_replace(['&', "'"], ['&#038;', '&#039;'], (string) $url);
+        }
+    }
+
+    if (!function_exists('sanitize_url')) {
+        function sanitize_url($url, $protocols = null)
+        {
+            // *Storage*-context esc_url(): no &#038;/&#039; display-encoding.
             return (string) $url;
         }
     }
