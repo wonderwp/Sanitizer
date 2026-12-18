@@ -49,9 +49,21 @@ class Sanitizer implements SingletonInterface
     public static function sanitizeData(mixed $data): mixed
     {
         if (is_array($data)) {
+            $clean = [];
             foreach ($data as $key => $value) {
-                $data[$key] = self::sanitizeData($value);
+                if (is_string($key)) {
+                    // Array keys are visitor input too (field[<anything>]=...): SAN-001.
+                    $key = self::sanitizeText($key);
+                    if ($key === '') {
+                        continue;
+                    }
+                }
+                $clean[$key] = self::sanitizeData($value);
             }
+            return $clean;
+        } elseif ($data === null || is_bool($data) || is_object($data)) {
+            // D5: is_email()/isUrl() below expect a string. null/bool/objects never come from
+            // $_GET/$_POST; return them as-is instead of a Deprecated warning or a TypeError.
             return $data;
         } elseif (is_numeric($data)) {
             // Fix: Check if numeric string contains decimal point to detect floats
@@ -60,9 +72,9 @@ class Sanitizer implements SingletonInterface
             // Pattern matches: "123.45", "-123.45", ".5", "5.", "123.45e10" etc.
             $shouldTreatAsFloat = is_float($data) || (is_string($data) && preg_match('/^-?(\d+\.\d*|\.\d+)/', $data));
             return $shouldTreatAsFloat ? self::sanitizeFloat($data) : self::sanitizeInteger($data);
-        } elseif (is_email($data)) {
+        } elseif (is_string($data) && is_email($data)) {
             return self::sanitizeEmail($data);
-        } elseif (self::isUrl($data)) {
+        } elseif (is_string($data) && self::isUrl($data)) {
             return self::sanitizeUrl($data);
         } elseif (is_string($data)) {
             return self::sanitizeText($data);

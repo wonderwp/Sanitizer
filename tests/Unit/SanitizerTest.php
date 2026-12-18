@@ -144,4 +144,38 @@ class SanitizerTest extends TestCase
         $sanitizer = Sanitizer::getInstance();
         $this->assertSame(42, $sanitizer->sanitize('42'));
     }
+
+    public function testSanitizeDataSanitizesArrayKeys(): void
+    {
+        $out = Sanitizer::sanitizeData([
+            '"><img src=x onerror=alert(1)>' => 'v',
+            'en_IE' => 'w',
+            0 => ['<b>k</b>' => 1],
+        ]);
+
+        foreach (array_keys($out) as $key) {
+            $this->assertIsString($key === 0 ? '0' : (string) $key);
+            $this->assertStringNotContainsString('<', (string) $key);
+            $this->assertStringNotContainsString('>', (string) $key);
+            $this->assertStringNotContainsString('"', (string) $key);
+        }
+        $this->assertArrayHasKey('en_IE', $out);
+        $this->assertArrayHasKey(0, $out);
+        foreach (array_keys($out[0]) as $nestedKey) {
+            $this->assertStringNotContainsString('<', (string) $nestedKey);
+        }
+    }
+
+    public function testSanitizeDataDoesNotThrowOnObjects(): void
+    {
+        $object = new \DateTimeImmutable();
+        $this->assertSame($object, Sanitizer::sanitizeData($object));
+    }
+
+    public function testSanitizeDataReturnsNullAndBooleansUnchanged(): void
+    {
+        $this->assertNull(Sanitizer::sanitizeData(null));
+        $this->assertTrue(Sanitizer::sanitizeData(true));
+        $this->assertFalse(Sanitizer::sanitizeData(false));
+    }
 }
